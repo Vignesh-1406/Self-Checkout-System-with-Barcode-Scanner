@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Self Checkout</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f5f5f7;
+        }
+        .scanner-container {
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+        #scanner-video {
+            width: 100%;
+            height: auto;
+            background: #000;
+            border-radius: 8px;
+        }
+        /* Updated: The overlay now acts as a border around the video feed */
+        #scanner-area video { 
+            width: 100%;
+            height: auto;
+            border: 3px solid rgba(255, 0, 0, 0.5); /* Red border for scanning */
+            border-radius: 8px;
+            box-sizing: border-box; /* Include padding and border in the element's total width and height */
+        }
+        .item-entry-animation {
+            animation: fadeInUp 0.4s ease-out;
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 10px 20px;
+            border-radius: 5px;
+            color: white;
+            display: flex;
+            align-items: center;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            z-index: 1000;
+            transition: opacity 0.5s ease;
+        }
+        .toast-success {
+            background-color: #4caf50;
+        }
+        .toast-error {
+            background-color: #f44336;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-2">Self Checkout</h1>
+        <p class="text-center text-gray-600 mb-8">Scan barcode with number using your device camera</p>
+        <p class="text-center text-sm text-gray-500 mb-6">Make sure to allow camera permissions</p>
+        <p class="text-center text-xs text-gray-400 mb-8">Tip: Hold phone steady 6-12 inches from barcode in good lighting</p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="lg:col-span-1 bg-white rounded-xl shadow-sm p-6">
+                <div class="space-y-4">
+                    <div class="flex justify-between items-center">
+                        <h2 class="text-lg font-semibold text-gray-800">Barcode Scanner</h2>
+                        <button id="toggle-scanner" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition">
+                            Start Scanner
+                        </button>
+                    </div>
+                    
+                    <div class="scanner-container mb-4" id="scanner-container" style="display: none;"> 
+                        <div id="scanner-area"></div>
+                        <p class="text-sm text-gray-600 mt-2" id="scan-status">Point camera at a barcode</p>
+                    </div>
+
+                    <div class="manual-entry">
+                        <label for="manual-barcode" class="block text-sm font-medium text-gray-700 mb-1">Manual Entry</label>
+                        <div class="flex">
+                            <input type="text" id="manual-barcode" placeholder="Enter barcode manually" 
+                                class="flex-1 px-4 py-2 rounded-l-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            <button id="manual-add" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-r-lg transition">
+                                Add
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white rounded-xl shadow-sm p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-lg font-semibold text-gray-800">Shopping Cart</h2>
+                    <span class="text-sm text-gray-500" id="cart-count">0 items</span>
+                </div>
+
+                <div id="cart-items" class="space-y-3">
+                    <div class="empty-cart py-12 flex flex-col items-center justify-center text-gray-400">
+                        <div class="w-16 h-16 mb-3">
+                            <img src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/f3a29c23-e871-40e6-9a71-fde2fde6a63b.png" alt="Empty shopping cart icon with outline of a shopping cart" />
+                        </div>
+                        <p>Your cart is empty</p>
+                        <p class="text-xs mt-1">Scan or manually enter items to begin</p>
+                    </div>
+                </div>
+
+                <div id="cart-summary" class="hidden mt-8 pt-6 border-t border-gray-200">
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <span class="text-gray-600">Subtotal</span>
+                        <span id="subtotal" class="text-right font-medium">₹0.00</span>
+                        <span class="text-gray-600">Tax (5%)</span>
+                        <span id="tax" class="text-right font-medium">₹0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center text-lg font-semibold text-gray-800 border-t pt-2">
+                        <span>Total</span>
+                        <span id="total" class="text-indigo-600">₹0.00</span>
+                    </div>
+
+                    <div class="mt-8 flex space-x-4">
+                        <button id="checkout-btn" class="flex-1 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg transition">
+                            Checkout (₹<span id="checkout-total">0.00</span>)
+                        </button>
+                        <button id="clear-cart" class="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Product database
+        const productDatabase = {
+            '8908000137059': { name: 'Bat & Ball', price: 90.25 },
+            '8908000137028': { name: 'Classic Chips', price: 14.99 },
+            '8901030904448': { name: 'Rose Soap', price: 65.49 },
+            '8903363001092': { name: 'Book', price: 50.45 },
+            '8906014900348': { name: 'Sweets', price: 55.45 },
+            '8906142777515': { name: 'Mop', price: 95.49 },
+            '8906087420484': { name: 'Mixture', price: 79.99 }
+        };
+
+        // Shopping cart
+        let cart = [];
+        let scannerActive = false;
+        let lastScannedCode = null;
+        let lastScanTime = 0;
+
+        // DOM elements
+        const toggleScannerBtn = document.getElementById('toggle-scanner');
+        const scannerContainer = document.getElementById('scanner-container');
+        const scanStatus = document.getElementById('scan-status');
+        const manualBarcodeInput = document.getElementById('manual-barcode');
+        const manualAddBtn = document.getElementById('manual-add');
+        const cartItemsContainer = document.getElementById('cart-items');
+        const cartSummary = document.getElementById('cart-summary');
+        const cartCountElement = document.getElementById('cart-count');
+        const subtotalElement = document.getElementById('subtotal');
+        const taxElement = document.getElementById('tax');
+        const totalElement = document.getElementById('total');
+        const checkoutTotalElement = document.getElementById('checkout-total');
+        const checkoutBtn = document.getElementById('checkout-btn');
+        const clearCartBtn = document.getElementById('clear-cart');
+
+        // Initialize scanner
+        function initScanner() {
+            Quagga.init({
+                inputStream: {
+                    name: "Live",
+                    type: "LiveStream",
+                    target: document.querySelector('#scanner-area'), // Use the existing div for video
+                    constraints: {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 },
+                        facingMode: "environment"
+                    }
+                },
+                decoder: {
+                    readers: [
+                        "ean_reader",
+                        "ean_8_reader",
+                        "code_128_reader",
+                        "code_39_reader",
+                        "code_39_vin_reader",
+                        "codabar_reader",
+                        "upc_reader",
+                        "upc_e_reader"
+                    ]
+                },
+                frequency: 10
+            }, function(err) {
+                if (err) {
+                    console.error(err);
+                    if (err.name === 'NotAllowedError') {
+                        alert("For mobile: Please allow camera permissions in your browser settings");
+                    } else {
+                        alert("Failed to initialize scanner: " + err.message);
+                    }
+                    toggleScannerBtn.textContent = "Start Scanner";
+                    scannerContainer.style.display = "none";
+                    return;
+                }
+                
+                Quagga.start();
+                scannerActive = true;
+                toggleScannerBtn.textContent = "Stop Scanner";
+                scannerContainer.style.display = "block";
+                scanStatus.textContent = "Point camera at a barcode";
+
+                // Remove the automatically created canvas
+                setTimeout(() => {
+                    const canvas = document.querySelector('.drawingBuffer');
+                    if (canvas) {
+                        canvas.remove();
+                    }
+                }, 10); // Adjust the timeout as necessary
+            });
+
+            Quagga.onDetected(function(result) {
+                let code = result.codeResult.code;
+                // Clean up barcode by removing any non-digit characters
+                code = code.replace(/\D/g,'');
+                // For EAN-13 codes, use full code (13 digits)
+                if (code.length === 13 && /^\d+$/.test(code)) {
+                    code = code; // Keep full EAN-13 code for matching
+                }
+                const now = new Date().getTime();
+                
+                // Debounce scanning - ignore duplicates within 2 seconds
+                if (code === lastScannedCode && (now - lastScanTime) < 2000) {
+                    return;
+                }
+                
+                lastScannedCode = code;
+                lastScanTime = now;
+                
+                scanStatus.textContent = `Scanned: ${code}`;
+                addItemByBarcode(code);
+                
+                // Visual feedback (now applied directly to the video element via CSS)
+                const videoElement = document.querySelector('#scanner-area video');
+                if (videoElement) {
+                    videoElement.style.borderColor = "rgba(0, 255, 0, 0.8)";
+                    setTimeout(() => {
+                        videoElement.style.borderColor = "rgba(255, 0, 0, 0.5)";
+                    }, 300);
+                }
+            });
+        }
+
+        // Toggle scanner on/off
+        function toggleScanner() {
+            if (scannerActive) {
+                Quagga.stop();
+                scannerActive = false;
+                toggleScannerBtn.textContent = "Start Scanner";
+                scannerContainer.style.display = "none";
+            } else {
+                initScanner();
+            }
+        }
+
+        // Add item to cart from manual input
+        function addManualItem() {
+            const barcode = manualBarcodeInput.value.trim();
+            if (barcode) {
+                addItemByBarcode(barcode);
+                manualBarcodeInput.value = '';
+            }
+        }
+
+        // Add item by barcode
+        function addItemByBarcode(barcode) {
+            const product = productDatabase[barcode];
+            
+            if (product) {
+                const existingItem = cart.find(item => item.name === product.name);
+                
+                if (existingItem) {
+                    existingItem.quantity += 1;
+                } else {
+                    cart.push({
+                        ...product,
+                        quantity: 1
+                    });
+                }
+                
+                updateCartUI();
+                showSuccess(`Added: ${product.name}`);
+            } else {
+                showError(`Product not found (Barcode: ${barcode})`);
+            }
+        }
+
+        // Update cart UI
+        function updateCartUI() {
+            cartItemsContainer.innerHTML = '';
+            
+            if (cart.length === 0) {
+                cartItemsContainer.innerHTML = `
+                    <div class="empty-cart py-12 flex flex-col items-center justify-center text-gray-400">
+                        <div class="w-16 h-16 mb-3">
+                            <img src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/f3a29c23-e871-40e6-9a71-fde2fde6a63b.png" alt="Empty shopping cart icon with outline of a shopping cart" />
+                        </div>
+                        <p>Your cart is empty</p>
+                        <p class="text-xs mt-1">Scan or manually enter items to begin</p>
+                    </div>
+                `;
+                
+                cartSummary.classList.add('hidden');
+                cartCountElement.textContent = '0 items';
+            } else {
+                cart.forEach((item, index) => {
+                    const itemElement = document.createElement('div');
+                    itemElement.className = 'grid grid-cols-4 gap-4 items-center p-3 bg-gray-50 rounded-lg item-entry-animation';
+                    itemElement.innerHTML = `
+                        <div class="w-full font-medium text-gray-1000">${item.name}</div>
+                        <center><div class="text-center">₹${item.price.toFixed(2)}</div></center>
+                        <div class="flex items-center justify-center">
+                            <button onclick="updateQuantity('${item.name}', -1)" class="px-2 py-1 bg-gray-200 hover:bg-gray-300 rounded">-</button>
+                            <span class="mx-2">${item.quantity}</span>
+                            <button onclick="updateQuantity('${item.name}', 1)" class="px-2 py-1 bg-gray-200 hover:bg-gray-300 rounded">+</button>
+                        </div>
+                       <div class="text-center font-medium">₹${(item.price * item.quantity).toFixed(2)}</div> 
+                    `;
+                    cartItemsContainer.appendChild(itemElement);
+                });
+                
+                // Calculate totals
+                const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+                const tax = subtotal * 0.05;
+                const total = subtotal + tax;
+                
+                subtotalElement.textContent = `₹${subtotal.toFixed(2)}`;
+                taxElement.textContent = `₹${tax.toFixed(2)}`;
+                totalElement.textContent = `₹${total.toFixed(2)}`;
+                checkoutTotalElement.textContent = total.toFixed(2);
+                
+                const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+                cartCountElement.textContent = `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`;
+                
+                cartSummary.classList.remove('hidden');
+            }
+        }
+
+        // Update item quantity
+        function updateQuantity(name, change) {
+            const item = cart.find(item => item.name === name);
+            if (item) {
+                item.quantity += change;
+                if (item.quantity <= 0) {
+                    cart = cart.filter(i => i.name !== name);
+                }
+                updateCartUI();
+            }
+        }
+
+        // Process checkout
+        function processCheckout() {
+            if (cart.length === 0) {
+                showError('Your cart is empty');
+                return;
+            }
+            
+            const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0) * 1.05;
+            alert(`Checkout complete! Total: ₹${total.toFixed(2)}\nThank you for your purchase.`);
+            clearCart();
+        }
+
+        // Clear cart
+        function clearCart() {
+            cart = [];
+            updateCartUI();
+            showSuccess('Cart cleared');
+        }
+
+        // Show success message
+        function showSuccess(message) {
+            const toast = document.createElement('div');
+            toast.className = 'toast toast-success';
+            toast.innerHTML = `
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                </svg>
+                ${message}
+            `;
+            
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.remove();
+            }, 3000);
+        }
+
+        // Show error message
+        function showError(message) {
+            const toast = document.createElement('div');
+            toast.className = 'toast toast-error';
+            toast.innerHTML = `
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+                ${message}
+            `;
+            
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.remove();
+            }, 3000);
+        }
+
+        // Event listeners
+        toggleScannerBtn.addEventListener('click', toggleScanner);
+        manualAddBtn.addEventListener('click', addManualItem);
+        manualBarcodeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') addManualItem();
+        });
+        checkoutBtn.addEventListener('click', processCheckout);
+        clearCartBtn.addEventListener('click', clearCart);
+
+        // Initialize
+        manualBarcodeInput.focus();
+        updateCartUI();
+    </script>
+</body>
+</html>
